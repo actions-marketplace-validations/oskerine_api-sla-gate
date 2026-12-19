@@ -164,7 +164,10 @@ jobs:
           test "$FAILED" = "0"
           test "$REPORT_JSON" = "/tmp/pass.json"
           test "$REPORT_MD" = "/tmp/pass.md"
+          ls -la /tmp/pass.json /tmp/pass.md "$GITHUB_STEP_SUMMARY"
           python -c "import json; d = json.load(open('/tmp/pass.json')); assert d['passed'] is True and d['checks'][0]['sla']['overall']['count'] == 5, d"
+          echo "--- markdown report"; cat /tmp/pass.md
+          echo "--- step summary"; cat "$GITHUB_STEP_SUMMARY"
           grep -q "API SLA gate: passed" /tmp/pass.md
           grep -q "API SLA gate: passed" "$GITHUB_STEP_SUMMARY"
           echo "passing run verified"
