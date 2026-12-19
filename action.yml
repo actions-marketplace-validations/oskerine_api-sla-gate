@@ -1,0 +1,120 @@
+name: API SLA Gate
+description: Declarative API smoke, contract and SLA gates for CI, with job summaries and sticky pull request comments.
+author: Al Tikhonou
+branding:
+  icon: activity
+  color: blue
+
+inputs:
+  config:
+    description: Path to the YAML or JSON config file.
+    required: false
+    default: sla-gate.yml
+  base-url:
+    description: Override base_url from the config (supports ${ENV_VAR}).
+    required: false
+    default: ""
+  report-json:
+    description: Where to write the JSON report.
+    required: false
+    default: api-sla-gate-report.json
+  report-md:
+    description: Where to write the Markdown report.
+    required: false
+    default: api-sla-gate-report.md
+  step-summary:
+    description: Append the Markdown summary to the job summary (true or false).
+    required: false
+    default: "true"
+  pr-comment:
+    description: Create or update one summary comment on the pull request (true or false). Needs pull-requests write permission.
+    required: false
+    default: "false"
+  github-token:
+    description: Token used for the pull request comment.
+    required: false
+    default: ${{ github.token }}
+  python-version:
+    description: Python version used to run the gate.
+    required: false
+    default: "3.12"
+  version:
+    description: api-sla-gate version to install from PyPI. Empty (default) installs the package bundled with this action.
+    required: false
+    default: ""
+  fail-on-error:
+    description: Fail the step when a check fails (true or false). When false, inspect the passed output.
+    required: false
+    default: "true"
+
+outputs:
+  passed:
+    description: "'true' when every check passed, otherwise 'false'."
+    value: ${{ steps.gate.outputs.passed }}
+  total-checks:
+    description: Number of checks that ran.
+    value: ${{ steps.gate.outputs.total-checks }}
+  failed-checks:
+    description: Number of checks that failed.
+    value: ${{ steps.gate.outputs.failed-checks }}
+  report-json:
+    description: Path to the JSON report.
+    value: ${{ steps.gate.outputs.report-json }}
+  report-md:
+    description: Path to the Markdown report.
+    value: ${{ steps.gate.outputs.report-md }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v5
+      with:
+        python-version: ${{ inputs.python-version }}
+
+    - name: Install api-sla-gate
+      shell: bash
+      env:
+        GATE_VERSION: ${{ inputs.version }}
+      run: |
+        if [ -n "${GATE_VERSION}" ]; then
+          python -m pip install --quiet "api-sla-gate==${GATE_VERSION}"
+        else
+          python -m pip install --quiet "${GITHUB_ACTION_PATH}"
+        fi
+
+    - name: Run API SLA gate
+      id: gate
+      shell: bash
+      env:
+        GATE_CONFIG: ${{ inputs.config }}
+        GATE_BASE_URL: ${{ inputs.base-url }}
+        GATE_REPORT_JSON: ${{ inputs.report-json }}
+        GATE_REPORT_MD: ${{ inputs.report-md }}
+        GATE_STEP_SUMMARY: ${{ inputs.step-summary }}
+        GATE_PR_COMMENT: ${{ inputs.pr-comment }}
+        GATE_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
+        GITHUB_TOKEN: ${{ inputs.github-token }}
+      run: |
+        args=(run "${GATE_CONFIG}" --report-json "${GATE_REPORT_JSON}" --report-md "${GATE_REPORT_MD}")
+        if [ -n "${GATE_BASE_URL}" ]; then
+          args+=(--base-url "${GATE_BASE_URL}")
+        fi
+        if [ "${GATE_STEP_SUMMARY}" = "false" ]; then
+          args+=(--step-summary false)
+        else
+          args+=(--step-summary true)
+        fi
+        if [ "${GATE_PR_COMMENT}" = "true" ]; then
+          args+=(--pr-comment true)
+        fi
+        set +e
+        api-sla-gate "${args[@]}"
+        code=$?
+        if [ "${code}" = "2" ]; then
+          exit 2
+        fi
+        if [ "${code}" != "0" ] && [ "${GATE_FAIL_ON_ERROR}" != "false" ]; then
+          exit "${code}"
+        fi
+        exit 0

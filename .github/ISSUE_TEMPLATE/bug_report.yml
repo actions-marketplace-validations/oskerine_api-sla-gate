@@ -1,0 +1,25 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the report! Please remove API keys, personal data before pasting logs.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal test that reproduces the problem
+      render: python
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: Python 3.12, api-sla-gate 0.1.0
+    validations:
+      required: true

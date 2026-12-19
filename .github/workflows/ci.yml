@@ -1,0 +1,247 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . ruff mypy types-PyYAML build twine pytest
+
+      - name: Lint
+        run: ruff check .
+
+      - name: Format
+        run: ruff format --check .
+
+      - name: Type check
+        run: mypy
+
+      - name: Tests (unit, local-server end-to-end, mock GitHub API and CLI tests)
+        run: pytest -v
+
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Build sdist and wheel
+        run: |
+          python -m pip install --upgrade pip
+          pip install build twine
+          python -m build
+          twine check dist/*
+
+      - name: Install the wheel and check the CLI
+        run: |
+          python -m venv /tmp/wheel-check
+          /tmp/wheel-check/bin/pip install dist/*.whl
+          /tmp/wheel-check/bin/api-sla-gate --version
+          /tmp/wheel-check/bin/api-sla-gate run --help
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist/
+
+  action-self-test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate action.yml
+        shell: bash
+        run: |
+          python -c "import yaml; d = yaml.safe_load(open('action.yml')); assert d['runs']['using'] == 'composite'; print(sorted(d['outputs']))"
+
+      - name: Start local test server
+        shell: bash
+        run: |
+          cat > /tmp/test_server.py <<'EOF'
+          import json
+          import time
+          from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+          from urllib.parse import parse_qs, urlparse
+
+          class H(BaseHTTPRequestHandler):
+              def log_message(self, *args):
+                  pass
+
+              def do_GET(self):
+                  url = urlparse(self.path)
+                  q = parse_qs(url.query)
+                  if "delay" in q:
+                      time.sleep(float(q["delay"][0]) / 1000)
+                  if url.path == "/health":
+                      code, body = 200, {"status": "ok"}
+                  elif url.path == "/broken":
+                      code, body = 500, {"error": "boom"}
+                  else:
+                      code, body = 404, {"error": "not found"}
+                  data = json.dumps(body).encode()
+                  self.send_response(code)
+                  self.send_header("Content-Type", "application/json")
+                  self.send_header("Content-Length", str(len(data)))
+                  self.end_headers()
+                  self.wfile.write(data)
+
+          ThreadingHTTPServer(("127.0.0.1", 8765), H).serve_forever()
+          EOF
+          python /tmp/test_server.py &
+          for i in $(seq 1 50); do
+            curl -sf http://127.0.0.1:8765/health && break
+            sleep 0.2
+          done
+
+      - name: Write passing config
+        shell: bash
+        run: |
+          cat > /tmp/pass.yml <<'EOF'
+          base_url: http://127.0.0.1:8765
+          probes: 5
+          sla:
+            p95_ms: 2000
+            max_error_rate: 0
+          checks:
+            - name: health
+              path: /health
+              assert:
+                status: 200
+                json_path:
+                  - path: status
+                    equals: ok
+          EOF
+
+      - name: Run the action with a passing config
+        id: pass
+        uses: ./
+        with:
+          config: /tmp/pass.yml
+          report-json: /tmp/pass.json
+          report-md: /tmp/pass.md
+
+      - name: Verify outputs, reports and job summary of the passing run
+        shell: bash
+        env:
+          PASSED: ${{ steps.pass.outputs.passed }}
+          TOTAL: ${{ steps.pass.outputs.total-checks }}
+          FAILED: ${{ steps.pass.outputs.failed-checks }}
+          REPORT_JSON: ${{ steps.pass.outputs.report-json }}
+          REPORT_MD: ${{ steps.pass.outputs.report-md }}
+        run: |
+          echo "passed=$PASSED total=$TOTAL failed=$FAILED json=$REPORT_JSON md=$REPORT_MD"
+          test "$PASSED" = "true"
+          test "$TOTAL" = "1"
+          test "$FAILED" = "0"
+          test "$REPORT_JSON" = "/tmp/pass.json"
+          test "$REPORT_MD" = "/tmp/pass.md"
+          python -c "import json; d = json.load(open('/tmp/pass.json')); assert d['passed'] is True and d['checks'][0]['sla']['overall']['count'] == 5, d"
+          grep -q "API SLA gate: passed" /tmp/pass.md
+          grep -q "API SLA gate: passed" "$GITHUB_STEP_SUMMARY"
+          echo "passing run verified"
+
+      - name: Write failing config
+        shell: bash
+        run: |
+          cat > /tmp/fail.yml <<'EOF'
+          base_url: http://127.0.0.1:8765
+          checks:
+            - name: broken
+              path: /broken
+              probes: 3
+              assert:
+                status: 200
+              sla:
+                max_error_rate: 0
+            - name: slow
+              path: /health?delay=60
+              probes: 3
+              sla:
+                p95_ms: 10
+          EOF
+
+      - name: Run the action with a failing config (fail-on-error false)
+        id: fail
+        uses: ./
+        with:
+          config: /tmp/fail.yml
+          report-json: /tmp/fail.json
+          report-md: /tmp/fail.md
+          fail-on-error: "false"
+
+      - name: Verify the failing run reports breaches without failing the step
+        shell: bash
+        env:
+          PASSED: ${{ steps.fail.outputs.passed }}
+          FAILED: ${{ steps.fail.outputs.failed-checks }}
+        run: |
+          echo "passed=$PASSED failed=$FAILED"
+          test "$PASSED" = "false"
+          test "$FAILED" = "2"
+          python -c "import json; d = json.load(open('/tmp/fail.json')); assert d['passed'] is False and d['failed_checks'] == 2, d"
+          grep -q "API SLA gate: failed" /tmp/fail.md
+          grep -q "status 500" /tmp/fail.md
+          grep -q "p95" /tmp/fail.md
+
+      - name: Run the action with a failing config (default fail-on-error)
+        id: strict
+        continue-on-error: true
+        uses: ./
+        with:
+          config: /tmp/fail.yml
+          report-json: /tmp/strict.json
+          report-md: /tmp/strict.md
+
+      - name: Verify the step fails on breaches by default
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.strict.outcome }}
+          PASSED: ${{ steps.strict.outputs.passed }}
+        run: |
+          echo "outcome=$OUTCOME passed=$PASSED"
+          test "$OUTCOME" = "failure"
+          test "$PASSED" = "false"
+
+      - name: Run the action with a missing config
+        id: bad
+        continue-on-error: true
+        uses: ./
+        with:
+          config: /tmp/does-not-exist.yml
+
+      - name: Verify a config error fails the step
+        shell: bash
+        env:
+          OUTCOME: ${{ steps.bad.outcome }}
+        run: |
+          echo "outcome=$OUTCOME"
+          test "$OUTCOME" = "failure"

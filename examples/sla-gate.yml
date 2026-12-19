@@ -1,0 +1,68 @@
+# Example api-sla-gate config.
+base_url: ${API_BASE_URL:-https://staging.example.com}
+headers:
+  Accept: application/json
+  Authorization: Bearer ${API_TOKEN}
+timeout_ms: 5000
+probes: 10
+sla:
+  p95_ms: 800
+  max_error_rate: 0.01
+
+checks:
+  - name: health
+    path: /health
+    probes: 20
+    assert:
+      status: 200
+      headers:
+        content-type: application/json
+      json_path:
+        - path: status
+          equals: ok
+    sla:
+      p95_ms: 300
+      p99_ms: 600
+
+  - name: list products
+    method: GET
+    path: /api/products?limit=10
+    concurrency: 2
+    assert:
+      status: 2xx
+      json_path:
+        - path: items
+          type: array
+        - path: items[0].id
+          exists: true
+      json_schema:
+        type: object
+        required: [items]
+        properties:
+          items:
+            type: array
+            items:
+              type: object
+              required: [id, name]
+              properties:
+                id: { type: integer, minimum: 1 }
+                name: { type: string, minLength: 1 }
+
+  - name: create order
+    method: POST
+    path: /api/orders
+    json:
+      sku: demo
+      quantity: 1
+    probes: 3
+    assert:
+      status: [200, 201]
+    sla:
+      p95_ms: 1500
+      min_availability: 0.99
+
+  - name: unknown product returns 404
+    path: /api/products/does-not-exist
+    probes: 2
+    assert:
+      status: 404
