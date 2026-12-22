@@ -150,6 +150,7 @@ jobs:
           config: /tmp/pass.yml
           report-json: /tmp/pass.json
           report-md: /tmp/pass.md
+          report-junit: /tmp/pass.xml
 
       - name: Verify outputs, reports and job summary of the passing run
         shell: bash
@@ -159,14 +160,17 @@ jobs:
           FAILED: ${{ steps.pass.outputs.failed-checks }}
           REPORT_JSON: ${{ steps.pass.outputs.report-json }}
           REPORT_MD: ${{ steps.pass.outputs.report-md }}
+          REPORT_JUNIT: ${{ steps.pass.outputs.report-junit }}
         run: |
-          echo "passed=$PASSED total=$TOTAL failed=$FAILED json=$REPORT_JSON md=$REPORT_MD"
+          echo "passed=$PASSED total=$TOTAL failed=$FAILED json=$REPORT_JSON md=$REPORT_MD junit=$REPORT_JUNIT"
           test "$PASSED" = "true"
           test "$TOTAL" = "1"
           test "$FAILED" = "0"
           test "$REPORT_JSON" = "/tmp/pass.json"
           test "$REPORT_MD" = "/tmp/pass.md"
+          test "$REPORT_JUNIT" = "/tmp/pass.xml"
           python -c "import json; d = json.load(open('/tmp/pass.json')); assert d['passed'] is True and d['checks'][0]['sla']['overall']['count'] == 5, d"
+          python -c "import xml.etree.ElementTree as ET; r = ET.parse('/tmp/pass.xml').getroot(); assert r.tag == 'testsuites' and r.attrib['tests'] == '1' and r.attrib['failures'] == '0'; c = r.find('testsuite/testcase'); assert c.attrib['name'] == 'health' and c.find('failure') is None"
           grep -q "API SLA gate: passed" /tmp/pass.md
           # Job summary written by the action step (copied by the test hook above)
           cat /tmp/pass-summary.md

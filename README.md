@@ -1,6 +1,6 @@
 # api-sla-gate
 
-Declarative API smoke, contract and SLA gates for CI. Describe your endpoints in a YAML or JSON file, and `api-sla-gate` probes each one, checks status codes, headers, JSON paths and JSON Schema, measures latency percentiles and error rates against SLA budgets, and writes terminal, JSON and Markdown reports. Use it as a GitHub Action or as a command-line tool.
+Declarative API smoke, contract and SLA gates for CI. Describe your endpoints in a YAML or JSON file, and `api-sla-gate` probes each one, checks status codes, headers, JSON paths and JSON Schema, measures latency percentiles and error rates against SLA budgets, and writes terminal, JSON, Markdown and JUnit XML reports. Use it as a GitHub Action or as a command-line tool.
 
 It is the CI companion of [pytest-sla](https://github.com/oskerine/pytest-sla) and uses the same sample, budget, statistics and breach model and the same nearest-rank percentiles.
 
@@ -11,6 +11,7 @@ It is the CI companion of [pytest-sla](https://github.com/oskerine/pytest-sla) a
 - Functional assertions: `status` (exact, list, `2xx`, `200-299`), response `headers` (`contains`, `equals`, `regex`, `exists`), `json_path` rules (`exists`, `equals`, `not_equals`, `contains`, `gt`, `gte`, `lt`, `lte`, `type`, `regex`), and a built-in `json_schema` subset (`type`, `required`, `properties`, `items`, `enum`, `minimum`, `maximum`, `minLength`, `maxLength`, `pattern`)
 - SLA budgets per check: `p50_ms`, `p90_ms`, `p95_ms`, `p99_ms`, `max_ms`, `avg_ms`, `max_error_rate`, `min_availability`
 - Markdown job summary, sticky pull request comment (one comment, updated on every run), step outputs
+- JUnit XML report for CI test dashboards: one test case per check, with assertion and SLA failures
 - Extensible registries for assertions, SLA evaluators and reporters
 - Runtime dependency: only PyYAML. HTTP requests and GitHub API calls use the standard library.
 
@@ -50,6 +51,7 @@ The action is composite: it sets up Python, installs the package bundled with th
 | `base-url` | `""` | Override `base_url` from the config |
 | `report-json` | `api-sla-gate-report.json` | JSON report path |
 | `report-md` | `api-sla-gate-report.md` | Markdown report path |
+| `report-junit` | `api-sla-gate-report.xml` | JUnit XML report path |
 | `step-summary` | `"true"` | Append the Markdown summary to the job summary |
 | `pr-comment` | `"false"` | Create or update one summary comment on the pull request |
 | `github-token` | `${{ github.token }}` | Token for the pull request comment |
@@ -66,6 +68,7 @@ The action is composite: it sets up Python, installs the package bundled with th
 | `failed-checks` | Number of checks that failed |
 | `report-json` | Path to the JSON report |
 | `report-md` | Path to the Markdown report |
+| `report-junit` | Path to the JUnit XML report |
 
 ## Config file
 
@@ -164,7 +167,7 @@ ones.
 pip install api-sla-gate
 api-sla-gate run sla-gate.yml
 api-sla-gate run sla-gate.yml --base-url http://localhost:8000 \
-  --report-json reports/sla.json --report-md reports/sla.md
+  --report-json reports/sla.json --report-md reports/sla.md --report-junit reports/sla.xml
 ```
 
 | Option | Description |
@@ -172,6 +175,7 @@ api-sla-gate run sla-gate.yml --base-url http://localhost:8000 \
 | `--base-url URL` | Override `base_url` |
 | `--report-json PATH` | JSON report path (default `api-sla-gate-report.json`, empty to skip) |
 | `--report-md PATH` | Markdown report path (default `api-sla-gate-report.md`, empty to skip) |
+| `--report-junit PATH` | JUnit XML report path (default `api-sla-gate-report.xml`, empty to skip) |
 | `--step-summary [auto\|true\|false]` | Write to `$GITHUB_STEP_SUMMARY` (default `auto`: when the variable is set) |
 | `--pr-comment [true\|false]` | Upsert the pull request comment using `GITHUB_TOKEN`, `GITHUB_REPOSITORY` and the event payload |
 | `--quiet` | Do not print the terminal report |
@@ -249,7 +253,7 @@ register_reporter(CsvReporter())
 raise SystemExit(main(["run", "sla-gate.yml"]))
 ```
 
-Built-in assertions: `status`, `headers`, `json_path`, `json_schema`. Built-in evaluators: `p50_ms`, `p90_ms`, `p95_ms`, `p99_ms`, `max_ms`, `avg_ms`, `max_error_rate`, `min_availability`, `min_samples`. Built-in reporters: `terminal`, `json`, `markdown`.
+Built-in assertions: `status`, `headers`, `json_path`, `json_schema`. Built-in evaluators: `p50_ms`, `p90_ms`, `p95_ms`, `p99_ms`, `max_ms`, `avg_ms`, `max_error_rate`, `min_availability`, `min_samples`. Built-in reporters: `terminal`, `json`, `markdown`, `junit`.
 
 ## Notes and limitations
 
@@ -265,7 +269,6 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 - Baseline comparison against a saved JSON report
 - Per-check retries for transient connection errors
-- JUnit XML reporter
 - Publishing releases to GitHub Marketplace
 
 ## Related projects

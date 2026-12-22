@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import xml.etree.ElementTree as ET
 from collections.abc import Callable
 from datetime import datetime, timezone
 from pathlib import Path
@@ -156,8 +157,55 @@ class MarkdownReporter:
         return "\n".join(lines)
 
 
+class JunitReporter:
+    """JUnit XML for CI test reporters (one test case per check)."""
+
+    id = "junit"
+
+    def render(self, result: GateResult) -> str:
+        duration = f"{result.duration_ms / 1000:.3f}"
+        totals = {
+            "tests": str(result.total_checks),
+            "failures": str(result.failed_checks),
+            "errors": "0",
+            "time": duration,
+        }
+        root = ET.Element("testsuites", {"name": "api-sla-gate", **totals})
+        suite = ET.SubElement(root, "testsuite", {"name": "api-sla-gate", **totals})
+        for check in result.checks:
+            elapsed = sum(sample.duration_ms for sample in check.samples) / 1000
+            case = ET.SubElement(
+                suite,
+                "testcase",
+                {
+                    "classname": "api-sla-gate",
+                    "name": check.check.name,
+                    "time": f"{elapsed:.3f}",
+                },
+            )
+            if not check.passed:
+                issues = problems(check)
+                failure = ET.SubElement(
+                    case,
+                    "failure",
+                    {
+                        "message": "; ".join(issues) or "Check failed",
+                        "type": "AssertionError" if check.assertion_failures else "SLABreach",
+                    },
+                )
+                failure.text = "\n".join(
+                    [f"{check.check.method} {check.check.display_url}", *issues]
+                )
+        ET.indent(root, space="  ")
+        return (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            + ET.tostring(root, encoding="unicode")
+            + "\n"
+        )
+
+
 reporters: Registry[Reporter] = Registry("reporter")
-reporters.register_all([TerminalReporter(), JsonReporter(), MarkdownReporter()])
+reporters.register_all([TerminalReporter(), JsonReporter(), MarkdownReporter(), JunitReporter()])
 
 
 def register_reporter(reporter: Reporter, *, replace: bool = False) -> Reporter:

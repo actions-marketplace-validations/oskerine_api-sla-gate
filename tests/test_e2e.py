@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import socket
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
@@ -262,3 +263,36 @@ def test_reports_content(tmp_path: Path, server: str) -> None:
         assert reporters.get("csv").render(result) == "name,verdict\na|b,fail"
     finally:
         reporters.unregister("csv")
+
+
+def test_junit_report_shape_and_failures(tmp_path: Path, server: str) -> None:
+    result = run(
+        tmp_path,
+        "checks:\n"
+        "  - name: health & <ok>\n"
+        "    path: /health\n"
+        "  - name: broken\n"
+        "    path: /status/503\n"
+        "  - name: slow\n"
+        "    path: /health?delay=60\n"
+        "    sla: {p95_ms: 1}\n",
+        base_url=server,
+    )
+    text = reporters.get("junit").render(result)
+    assert text.startswith('<?xml version="1.0" encoding="UTF-8"?>')
+    root = ET.fromstring(text)
+    assert root.tag == "testsuites"
+    assert root.attrib["tests"] == "3" and root.attrib["failures"] == "2"
+    assert root.attrib["errors"] == "0"
+    suite = root.find("testsuite")
+    assert suite is not None and suite.attrib["tests"] == "3"
+    cases = {case.attrib["name"]: case for case in suite.findall("testcase")}
+    assert set(cases) == {"health & <ok>", "broken", "slow"}
+    assert cases["health & <ok>"].find("failure") is None
+    broken = cases["broken"].find("failure")
+    assert broken is not None and broken.attrib["type"] == "AssertionError"
+    assert "status 503" in broken.attrib["message"]
+    assert "/status/503" in (broken.text or "")
+    slow = cases["slow"].find("failure")
+    assert slow is not None and slow.attrib["type"] == "SLABreach"
+    assert "p95" in slow.attrib["message"]

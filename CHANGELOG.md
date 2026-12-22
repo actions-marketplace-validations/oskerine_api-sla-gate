@@ -5,6 +5,9 @@
 - `warmup: N` config option (top-level and per check): the first N probes are recorded with
   `warmup: true` but excluded from SLA statistics, `min_samples`, assertion failures and the
   failed-calls list.
+- JUnit XML reporter (`junit` reporter id) and `--report-junit` CLI option (default
+  `api-sla-gate-report.xml`, empty to skip): one test case per check, with assertion and SLA
+  failures. The GitHub Action exposes `report-junit` as input and output; the self-test verifies it.
 
 ## 0.1.0 (2026-12-19)
 
