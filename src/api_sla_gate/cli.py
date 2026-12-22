@@ -60,6 +60,12 @@ def build_parser() -> argparse.ArgumentParser:
         help="Where to write the Markdown report (default: api-sla-gate-report.md)",
     )
     run.add_argument(
+        "--report-junit",
+        metavar="PATH",
+        default="api-sla-gate-report.xml",
+        help="Where to write the JUnit XML report (default: api-sla-gate-report.xml)",
+    )
+    run.add_argument(
         "--step-summary",
         nargs="?",
         const="true",
@@ -92,10 +98,13 @@ def _run(args: argparse.Namespace, secrets: Secrets) -> int:
 
     json_path = Path(args.report_json) if args.report_json else None
     md_path = Path(args.report_md) if args.report_md else None
+    junit_path = Path(args.report_junit) if args.report_junit else None
     if json_path:
         write_report("json", result, json_path, secrets.redact)
     if md_path:
         write_report("markdown", result, md_path, secrets.redact)
+    if junit_path:
+        write_report("junit", result, junit_path, secrets.redact)
     markdown = secrets.redact(reporters.get("markdown").render(result))
 
     if args.step_summary is not False:
@@ -132,6 +141,7 @@ def _run(args: argparse.Namespace, secrets: Secrets) -> int:
             "failed-checks": str(result.failed_checks),
             "report-json": str(json_path) if json_path else "",
             "report-md": str(md_path) if md_path else "",
+            "report-junit": str(junit_path) if junit_path else "",
         }
     )
     return EXIT_OK if result.passed else EXIT_FAILED

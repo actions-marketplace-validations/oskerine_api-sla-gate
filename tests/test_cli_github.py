@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import threading
+import xml.etree.ElementTree as ET
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -123,6 +124,8 @@ def test_cli_pass_writes_reports_and_outputs(
             str(tmp_path / "r.json"),
             "--report-md",
             str(tmp_path / "r.md"),
+            "--report-junit",
+            str(tmp_path / "r.xml"),
         ]
     )
     assert code == 0
@@ -130,11 +133,14 @@ def test_cli_pass_writes_reports_and_outputs(
     data = json.loads((tmp_path / "r.json").read_text())
     assert data["passed"] is True and data["total_checks"] == 1
     assert "API SLA gate: passed" in (tmp_path / "r.md").read_text()
+    junit = ET.parse(tmp_path / "r.xml").getroot()
+    assert junit.tag == "testsuites" and junit.attrib["failures"] == "0"
     assert "API SLA gate: passed" in summary.read_text()
     outputs = dict(line.split("=", 1) for line in out.read_text().splitlines())
     assert outputs["passed"] == "true"
     assert outputs["total-checks"] == "1" and outputs["failed-checks"] == "0"
     assert outputs["report-json"].endswith("r.json")
+    assert outputs["report-junit"].endswith("r.xml")
 
 
 def test_cli_breach_exit_1(tmp_path: Path, server: str, monkeypatch: pytest.MonkeyPatch) -> None:

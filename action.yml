@@ -22,6 +22,10 @@ inputs:
     description: Where to write the Markdown report.
     required: false
     default: api-sla-gate-report.md
+  report-junit:
+    description: Where to write the JUnit XML report.
+    required: false
+    default: api-sla-gate-report.xml
   step-summary:
     description: Append the Markdown summary to the job summary (true or false).
     required: false
@@ -63,6 +67,9 @@ outputs:
   report-md:
     description: Path to the Markdown report.
     value: ${{ steps.gate.outputs.report-md }}
+  report-junit:
+    description: Path to the JUnit XML report.
+    value: ${{ steps.gate.outputs.report-junit }}
 
 runs:
   using: composite
@@ -91,12 +98,13 @@ runs:
         GATE_BASE_URL: ${{ inputs.base-url }}
         GATE_REPORT_JSON: ${{ inputs.report-json }}
         GATE_REPORT_MD: ${{ inputs.report-md }}
+        GATE_REPORT_JUNIT: ${{ inputs.report-junit }}
         GATE_STEP_SUMMARY: ${{ inputs.step-summary }}
         GATE_PR_COMMENT: ${{ inputs.pr-comment }}
         GATE_FAIL_ON_ERROR: ${{ inputs.fail-on-error }}
         GITHUB_TOKEN: ${{ inputs.github-token }}
       run: |
-        args=(run "${GATE_CONFIG}" --report-json "${GATE_REPORT_JSON}" --report-md "${GATE_REPORT_MD}")
+        args=(run "${GATE_CONFIG}" --report-json "${GATE_REPORT_JSON}" --report-md "${GATE_REPORT_MD}" --report-junit "${GATE_REPORT_JUNIT}")
         if [ -n "${GATE_BASE_URL}" ]; then
           args+=(--base-url "${GATE_BASE_URL}")
         fi
