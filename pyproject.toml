@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "api-sla-gate"
-version = "0.1.0"
+version = "0.2.0"
 description = "GitHub Action and CLI for declarative API smoke, contract and SLA gates in CI: probe endpoints, check status, headers, JSON paths and JSON Schema, and enforce p50-p99 latency, error-rate and availability budgets"
 readme = "README.md"
 license = "MIT"
