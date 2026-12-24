@@ -33,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: oskerine/api-sla-gate@v0.1.0
+      - uses: oskerine/api-sla-gate@v0.2.0
         with:
           config: sla-gate.yml
           pr-comment: "true"
